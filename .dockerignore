@@ -1,0 +1,14 @@
+node_modules
+dist
+.git
+.gitignore
+*.apk
+1.png
+2.jpg
+3.jpg
+4.jpg
+video.mp4
+scripts
+*.log
+.env*
+imobsters.tar
