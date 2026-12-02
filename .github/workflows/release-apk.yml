@@ -44,7 +44,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --max-workers=2
 
       - name: Rename APK artifact
         run: cp android/app/build/outputs/apk/debug/app-debug.apk iMobsters-Revived.apk
