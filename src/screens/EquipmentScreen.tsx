@@ -8,9 +8,15 @@ import { useGameStore } from '../store/gameStore';
 type BulkChoice = 1 | 5 | 10 | 'max';
 
 export function EquipmentScreen() {
-  const { game, buyEquipment, sellEquipment } = useGameStore();
-  const [category, setCategory] = useState<EquipmentCategory>('weapon');
+  const {
+    game,
+    buyEquipment,
+    sellEquipment,
+    equipmentCategory: category,
+    setEquipmentCategory: setCategory,
+  } = useGameStore();
   const [bulk, setBulk] = useState<BulkChoice>(1);
+  const [confirmSellId, setConfirmSellId] = useState<string | null>(null);
 
   const items = EQUIPMENT_CATALOG.filter((e) => e.category === category);
   const cashFlow = calculateHourlyCashFlow(
@@ -37,7 +43,10 @@ export function EquipmentScreen() {
               <button
                 key={cat}
                 type="button"
-                onClick={() => setCategory(cat)}
+                onClick={() => {
+                  setCategory(cat);
+                  setConfirmSellId(null);
+                }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
                   category === cat ? 'crimson-btn text-white' : 'charcoal-btn text-zinc-300'
                 }`}
@@ -52,7 +61,10 @@ export function EquipmentScreen() {
               <button
                 key={String(choice)}
                 type="button"
-                onClick={() => setBulk(choice)}
+                onClick={() => {
+                  setBulk(choice);
+                  setConfirmSellId(null);
+                }}
                 className={`px-2 py-1 rounded text-xs font-bold uppercase cursor-pointer ${
                   bulk === choice ? 'crimson-btn text-white' : 'charcoal-btn text-zinc-300'
                 }`}
@@ -85,6 +97,8 @@ export function EquipmentScreen() {
           const displayQty = bulk === 'max' ? Math.max(1, maxQty) : bulk;
           const totalCost = displayQty * item.cost;
           const canBuy = unlocked && (bulk === 'max' ? maxQty > 0 : game.resources.cash >= totalCost);
+          const sellQty = bulk === 'max' ? owned : Math.min(owned, bulk);
+          const needsConfirm = sellQty > 1 && confirmSellId === item.id;
 
           return (
             <div
@@ -142,16 +156,27 @@ export function EquipmentScreen() {
                     <button
                       type="button"
                       disabled={owned <= 0}
-                      onClick={() => void sellEquipment(item.id, bulk === 'max' ? owned : bulk)}
+                      onClick={() => {
+                        if (sellQty > 1 && confirmSellId !== item.id) {
+                          setConfirmSellId(item.id);
+                          return;
+                        }
+                        setConfirmSellId(null);
+                        void sellEquipment(item.id, sellQty);
+                      }}
                       className={`px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                        owned > 0
-                          ? 'charcoal-btn text-zinc-100'
-                          : 'bg-zinc-900 border border-zinc-800 text-zinc-600 cursor-not-allowed'
+                        owned <= 0
+                          ? 'bg-zinc-900 border border-zinc-800 text-zinc-600 cursor-not-allowed'
+                          : needsConfirm
+                            ? 'bg-orange-700 hover:bg-orange-600 text-white border border-orange-400'
+                            : 'charcoal-btn text-zinc-100'
                       }`}
                     >
-                      {bulk !== 1 && owned > 0
-                        ? `Sell (${bulk === 'max' ? owned : `x${Math.min(bulk, owned)}`})`
-                        : 'Sell'}
+                      {needsConfirm
+                        ? `Confirm (${sellQty})?`
+                        : bulk !== 1 && owned > 0
+                          ? `Sell (${bulk === 'max' ? owned : `x${Math.min(bulk, owned)}`})`
+                          : 'Sell'}
                     </button>
                   </div>
                 </div>

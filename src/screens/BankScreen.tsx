@@ -10,7 +10,7 @@ export function BankScreen() {
 
   const parsedDeposit = Math.max(0, Math.floor(Number(depositInput) || 0));
   const parsedWithdraw = Math.max(0, Math.floor(Number(withdrawInput) || 0));
-  const canDeposit = parsedDeposit > 0 && game.resources.cash > 0;
+  const canDeposit = parsedDeposit >= 2 && game.resources.cash >= 2;
   const canWithdraw = parsedWithdraw > 0 && game.resources.bank > 0;
   const depositPreview = calculateBankDeposit(Math.min(parsedDeposit, game.resources.cash));
 

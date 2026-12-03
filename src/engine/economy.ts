@@ -129,7 +129,14 @@ export function advanceTimers(
   );
 
   const netCashDelta = incomeTicks * cashFlow.netIncome;
-  const nextCash = Math.max(0, res.cash + netCashDelta);
+  const rawCash = res.cash + netCashDelta;
+  let nextCash = Math.max(0, rawCash);
+  let nextBank = res.bank;
+  if (rawCash < 0) {
+    const deficit = -rawCash;
+    nextBank = Math.max(0, res.bank - deficit);
+    nextCash = 0;
+  }
   const collectedBonus = netCashDelta > 0 ? netCashDelta : 0;
 
   const changed =
@@ -157,6 +164,7 @@ export function advanceTimers(
     resources: {
       ...res,
       cash: nextCash,
+      bank: nextBank,
       health: healthTick.value,
       energy: energyTick.value,
       stamina: staminaTick.value,

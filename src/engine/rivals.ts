@@ -73,6 +73,95 @@ const PERSONALITIES: RivalPersonality[] = [
   'bounty_hunter',
 ];
 
+const PROC_FIRST_NAMES = [
+  'Vito',
+  'Sal',
+  'Carmine',
+  'Bruno',
+  'Gino',
+  'Marco',
+  'Dante',
+  'Rocco',
+  'Franco',
+  'Leo',
+  'Sofia',
+  'Nadia',
+  'Elena',
+  'Vera',
+  'Lydia',
+  'Chiara',
+  'Tessa',
+  'Bianca',
+  'Nico',
+  'Victor',
+  'Angelo',
+  'Matteo',
+  'Lorenzo',
+  'Hector',
+  'Cesar',
+  'Julian',
+  'Dominic',
+  'Roman',
+  'Enzo',
+  'Lucian',
+];
+
+const PROC_NICKNAMES = [
+  'Iron',
+  'Velvet',
+  'Razor',
+  'Ghost',
+  'Chrome',
+  'Viper',
+  'Ice',
+  'Shadow',
+  'Brass',
+  'Slick',
+  'Noir',
+  'Scar',
+  'Ledger',
+  'Gold',
+  'Spade',
+  'Crow',
+  'Trigger',
+  'Wolf',
+];
+
+const PROC_LAST_NAMES = [
+  'Moretti',
+  'Russo',
+  'Bellini',
+  'Conti',
+  'DeLuca',
+  'Ferro',
+  'Gambino',
+  'Luciano',
+  'Mancini',
+  'Rinaldi',
+  'Valenti',
+  'Castellano',
+  'Marchetti',
+  'Sorrentino',
+  'Vargas',
+  'Kovacs',
+  'Volkov',
+  'Mercer',
+  'Cross',
+  'Thorne',
+  'Blackwood',
+  'Vance',
+  'Sterling',
+  'Navarro',
+];
+
+const MIN_ACTIVE_RIVALS = 16;
+const MIN_NEAR_LEVEL_RIVALS = 10;
+const MAX_NON_MOB_RIVALS = 65;
+const NEAR_COUNT_BELOW = 6;
+const NEAR_COUNT_ABOVE = 10;
+const SPAWN_LEVEL_BELOW = 5;
+const SPAWN_LEVEL_ABOVE = 6;
+
 function mulberry32(seed: number): () => number {
   let t = seed >>> 0;
   return () => {
@@ -115,6 +204,73 @@ function pickEquipmentForLevel(
   }
 
   return equipment;
+}
+
+function generateProceduralName(
+  existingNames: Set<string>,
+  rng: () => number
+): string {
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const first = PROC_FIRST_NAMES[Math.floor(rng() * PROC_FIRST_NAMES.length)];
+    const last = PROC_LAST_NAMES[Math.floor(rng() * PROC_LAST_NAMES.length)];
+    const useNickname = rng() < 0.4;
+    const candidate = useNickname
+      ? `${first} '${PROC_NICKNAMES[Math.floor(rng() * PROC_NICKNAMES.length)]}' ${last}`
+      : `${first} ${last}`;
+    if (!existingNames.has(candidate)) {
+      return candidate;
+    }
+  }
+
+  const first = PROC_FIRST_NAMES[Math.floor(rng() * PROC_FIRST_NAMES.length)];
+  const last = PROC_LAST_NAMES[Math.floor(rng() * PROC_LAST_NAMES.length)];
+  let suffix = 2;
+  while (existingNames.has(`${first} ${last} #${suffix}`)) {
+    suffix += 1;
+  }
+  return `${first} ${last} #${suffix}`;
+}
+
+export function generateProceduralRival(
+  level: number,
+  existingIds: Set<string>,
+  existingNames: Set<string>,
+  rng: () => number = Math.random
+): RivalMobster {
+  const cleanLevel = Math.max(1, Math.floor(level));
+  const name = generateProceduralName(existingNames, rng);
+  existingNames.add(name);
+
+  let id = `rival_proc_${cleanLevel}_${Math.floor(rng() * 1_000_000_000).toString(36)}`;
+  while (existingIds.has(id)) {
+    id = `rival_proc_${cleanLevel}_${Math.floor(rng() * 1_000_000_000).toString(36)}`;
+  }
+  existingIds.add(id);
+
+  const characterClass = CLASSES[Math.floor(rng() * CLASSES.length)];
+  const personality = PERSONALITIES[Math.floor(rng() * PERSONALITIES.length)];
+  const mobSize = Math.max(
+    1,
+    Math.floor(1 + cleanLevel * 1.15 + rng() * Math.max(4, cleanLevel * 0.25))
+  );
+  const maxHealth = 100 + cleanLevel * 2;
+  const cashOnHand = Math.floor((600 + cleanLevel * 1_800) * (0.7 + rng() * 0.9));
+
+  return {
+    id,
+    name,
+    mobCode: generateRivalMobCode(rng),
+    characterClass,
+    level: cleanLevel,
+    mobSize,
+    personality,
+    grudge: 0,
+    cashOnHand,
+    health: maxHealth,
+    maxHealth,
+    equipment: pickEquipmentForLevel(cleanLevel, mobSize, rng),
+    lastAttackedMeMs: 0,
+  };
 }
 
 export function generateRivalEcosystem(seed = 163): RivalMobster[] {
@@ -241,8 +397,101 @@ export function maybeGenerateMobInvite(
   };
 }
 
+export function replenishRivals(
+  state: GameState,
+  nowMs = Date.now(),
+  rng: () => number = Math.random
+): GameState {
+  const playerLevel = Math.max(1, state.resources.level);
+  const countMinLevel = Math.max(1, playerLevel - NEAR_COUNT_BELOW);
+  const countMaxLevel = playerLevel + NEAR_COUNT_ABOVE;
+  const spawnMinLevel = Math.max(1, playerLevel - SPAWN_LEVEL_BELOW);
+  const spawnMaxLevel = playerLevel + SPAWN_LEVEL_ABOVE;
+  const mobSet = new Set(state.myMobIds);
+
+  const nonMobRivals = state.rivals.filter((r) => !mobSet.has(r.id));
+  const nearLevelCount = nonMobRivals.filter(
+    (r) => r.level >= countMinLevel && r.level <= countMaxLevel
+  ).length;
+
+  const needForTotal = Math.max(0, MIN_ACTIVE_RIVALS - nonMobRivals.length);
+  const needForNear = Math.max(0, MIN_NEAR_LEVEL_RIVALS - nearLevelCount);
+  const spawnCount = Math.max(needForTotal, needForNear);
+
+  let nextRivals = state.rivals;
+  let rivalsChanged = false;
+
+  if (spawnCount > 0) {
+    const existingIds = new Set(state.rivals.map((r) => r.id));
+    const existingNames = new Set(state.rivals.map((r) => r.name));
+    const spawned: RivalMobster[] = [];
+    const span = Math.max(1, spawnMaxLevel - spawnMinLevel + 1);
+
+    for (let i = 0; i < spawnCount; i++) {
+      const targetLevel = spawnMinLevel + ((i + Math.floor(rng() * span)) % span);
+      spawned.push(generateProceduralRival(targetLevel, existingIds, existingNames, rng));
+    }
+
+    nextRivals = [...state.rivals, ...spawned];
+    rivalsChanged = true;
+  }
+
+  // Prune excess non-mob, non-hitlist, non-invite rivals furthest from playerLevel
+  const updatedNonMob = nextRivals.filter((r) => !mobSet.has(r.id));
+  if (updatedNonMob.length > MAX_NON_MOB_RIVALS) {
+    const protectedIds = new Set<string>([
+      ...state.hitlist.map((b) => b.targetRivalId),
+      ...state.mobInvites.map((inv) => inv.rivalId),
+    ]);
+    const prunable = updatedNonMob
+      .filter((r) => !protectedIds.has(r.id))
+      .sort((a, b) => {
+        const diffA = Math.abs(a.level - playerLevel);
+        const diffB = Math.abs(b.level - playerLevel);
+        if (diffB !== diffA) return diffB - diffA;
+        return a.level - b.level;
+      });
+
+    const excess = updatedNonMob.length - MAX_NON_MOB_RIVALS;
+    const toRemove = new Set(prunable.slice(0, excess).map((r) => r.id));
+    if (toRemove.size > 0) {
+      nextRivals = nextRivals.filter((r) => !toRemove.has(r.id));
+      rivalsChanged = true;
+    }
+  }
+
+  const nextHitlist =
+    rivalsChanged || state.hitlist.length < 4
+      ? refreshHitlistBounties(
+          nextRivals,
+          state.hitlist,
+          playerLevel,
+          state.myMobIds,
+          nowMs,
+          rng
+        )
+      : state.hitlist;
+
+  const hitlistChanged = nextHitlist !== state.hitlist && (
+    nextHitlist.length !== state.hitlist.length ||
+    nextHitlist.some((b, idx) => b.id !== state.hitlist[idx]?.id)
+  );
+
+  if (!rivalsChanged && !hitlistChanged) {
+    return state;
+  }
+
+  return {
+    ...state,
+    rivals: nextRivals,
+    hitlist: nextHitlist,
+  };
+}
+
 export function ensureWorldPopulated(state: GameState, nowMs = Date.now()): GameState {
-  if (state.rivals.length > 0) return state;
+  if (state.rivals.length > 0) {
+    return replenishRivals(state, nowMs);
+  }
 
   const rivals = generateRivalEcosystem(163);
   const hitlist = refreshHitlistBounties(
@@ -265,10 +514,13 @@ export function ensureWorldPopulated(state: GameState, nowMs = Date.now()): Game
     if (invite) mobInvites.push(invite);
   }
 
-  return {
-    ...state,
-    rivals,
-    hitlist,
-    mobInvites,
-  };
+  return replenishRivals(
+    {
+      ...state,
+      rivals,
+      hitlist,
+      mobInvites,
+    },
+    nowMs
+  );
 }

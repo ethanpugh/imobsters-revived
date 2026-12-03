@@ -14,6 +14,7 @@ export function RecruitScreen() {
     acceptAllMobInvites,
     recruitRivalById,
     removeMobMember,
+    removeHiredMobMember,
     broadcastToMob,
   } = useGameStore();
 
@@ -24,6 +25,7 @@ export function RecruitScreen() {
     () => game.rivals.filter((r) => game.myMobIds.includes(r.id)),
     [game.rivals, game.myMobIds]
   );
+  const hiredMobCount = Math.max(0, game.mobSize - 1 - game.myMobIds.length);
 
   const playerCashFlow = useMemo(
     () =>
@@ -218,7 +220,27 @@ export function RecruitScreen() {
           </div>
 
           <div className="space-y-2">
-            {myMobMembers.length === 0 ? (
+            {hiredMobCount > 0 && (
+              <div className="rounded-xl border border-amber-700/60 bg-black/85 p-3 flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-sm font-bold text-amber-300">
+                    Godfather Enforcers (&times;{hiredMobCount})
+                  </div>
+                  <div className="text-xs text-zinc-300">
+                    Syndicate mercs hired via Favor Points
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void removeHiredMobMember()}
+                  className="rounded-lg border border-orange-700 bg-orange-950/60 px-3 py-1.5 text-xs font-bold text-orange-200 hover:bg-orange-900/70 cursor-pointer"
+                >
+                  Dismiss 1
+                </button>
+              </div>
+            )}
+
+            {myMobMembers.length === 0 && hiredMobCount === 0 ? (
               <div className="rounded-xl border border-zinc-800 bg-black/85 p-4 text-center text-xs text-zinc-400">
                 Only you (Mob Size {game.mobSize}). Accept invites in Recruit or add members at The Godfather!
               </div>

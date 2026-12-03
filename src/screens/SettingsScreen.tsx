@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, Download, Trash2, Upload } from 'lucide-react';
+import { ChevronDown, ChevronRight, Copy, Download, Trash2, Upload } from 'lucide-react';
 import { exportSaveJson } from '../db/saveDb';
 import { useGameStore, type ViewMode } from '../store/gameStore';
+import { copySaveToClipboard, exportSaveToDevice } from '../utils/saveExport';
 
 export function SettingsScreen() {
   const {
@@ -23,23 +24,48 @@ export function SettingsScreen() {
 
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [devOpen, setDevOpen] = useState(false);
 
-  const handleDownloadSave = () => {
-    const json = exportSaveJson(game);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
+  const buildSaveFilename = () => {
     const slug =
       game.playerName
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '') || 'profile';
-    a.download = `imobsters-${slug}-save.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    return `imobsters-${slug}-save.json`;
+  };
+
+  const handleDownloadSave = async () => {
+    setSaveStatus(null);
+    try {
+      const json = exportSaveJson(game);
+      const result = await exportSaveToDevice(buildSaveFilename(), json);
+      if (result === 'cancelled') {
+        setSaveStatus({ kind: 'err', text: 'Export cancelled.' });
+      } else if (result === 'saved') {
+        setSaveStatus({ kind: 'ok', text: 'Save exported to device.' });
+      } else {
+        setSaveStatus({ kind: 'ok', text: 'Save JSON downloaded.' });
+      }
+    } catch (err) {
+      setSaveStatus({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Failed to export save JSON.',
+      });
+    }
+  };
+
+  const handleCopySave = async () => {
+    setSaveStatus(null);
+    const json = exportSaveJson(game);
+    const copied = await copySaveToClipboard(json);
+    setSaveStatus(
+      copied
+        ? { kind: 'ok', text: 'Save JSON copied to clipboard.' }
+        : { kind: 'err', text: 'Could not copy to clipboard.' }
+    );
   };
 
   const handleImport = async () => {
@@ -127,14 +153,33 @@ export function SettingsScreen() {
       {/* Save Export / Import */}
       <div className="rounded-xl border border-zinc-700 bg-black/85 p-4 space-y-3">
         <div className="text-sm font-bold text-white">Offline Save Backup (IndexedDB)</div>
-        <button
-          type="button"
-          onClick={handleDownloadSave}
-          className="charcoal-btn w-full flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-bold text-zinc-100 cursor-pointer"
-        >
-          <Download className="w-4 h-4 text-emerald-400" />
-          Export Save JSON
-        </button>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => void handleDownloadSave()}
+            className="charcoal-btn w-full flex items-center justify-center gap-2 rounded-lg py-2.5 px-3 text-xs font-bold text-zinc-100 cursor-pointer"
+          >
+            <Download className="w-4 h-4 text-emerald-400" />
+            Export Save JSON
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCopySave()}
+            className="charcoal-btn w-full flex items-center justify-center gap-2 rounded-lg py-2.5 px-3 text-xs font-bold text-zinc-100 cursor-pointer"
+          >
+            <Copy className="w-4 h-4 text-sky-400" />
+            Copy Save JSON
+          </button>
+        </div>
+        {saveStatus && (
+          <div
+            className={`text-xs font-medium ${
+              saveStatus.kind === 'ok' ? 'text-emerald-400' : 'text-red-400'
+            }`}
+          >
+            {saveStatus.text}
+          </div>
+        )}
 
         <div className="space-y-2 pt-2 border-t border-zinc-800">
           <label className="block text-xs font-semibold text-zinc-300">

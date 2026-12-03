@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialGameState } from '../store/gameStore';
 import { placeHitlistBounty, resolvePlayerAttack, runAiWorldTick } from './combat';
-import { ensureWorldPopulated, generateRivalEcosystem } from './rivals';
+import {
+  ensureWorldPopulated,
+  generateRivalEcosystem,
+  getRivalsNearLevel,
+  replenishRivals,
+} from './rivals';
 
 describe('iMobsters PvE rivals and combat engine', () => {
   it('generates 54 procedural rivals across levels 1-55 with all 4 personalities', () => {
@@ -142,5 +147,58 @@ describe('iMobsters PvE rivals and combat engine', () => {
     expect(kill.ok).toBe(true);
     expect(kill.bountyClaimedAmount).toBe(30_000);
     expect(kill.nextState.stats.bountiesClaimed).toBe(1);
+  });
+
+  it('procedurally replenishes rivals and bounties when all initial rivals are recruited or player exceeds Lv 55', () => {
+    const base = ensureWorldPopulated(createInitialGameState('Vito', 'muscle'), 1_000_000);
+    const allInitialIds = base.rivals.map((r) => r.id);
+
+    const exhaustedState = {
+      ...base,
+      myMobIds: allInitialIds,
+      mobSize: 1 + allInitialIds.length,
+      hitlist: [],
+      resources: {
+        ...base.resources,
+        level: 75,
+      },
+    };
+
+    const replenished = ensureWorldPopulated(exhaustedState, 2_000_000);
+    const available = getRivalsNearLevel(
+      replenished.rivals,
+      replenished.resources.level,
+      replenished.myMobIds,
+      20
+    );
+
+    expect(available.length).toBeGreaterThanOrEqual(12);
+    expect(replenished.hitlist.length).toBeGreaterThanOrEqual(4);
+
+    // Every generated rival should have a unique ID, unique name, and scale around Lv 75
+    const ids = new Set(replenished.rivals.map((r) => r.id));
+    const names = new Set(replenished.rivals.map((r) => r.name));
+    expect(ids.size).toBe(replenished.rivals.length);
+    expect(names.size).toBe(replenished.rivals.length);
+    expect(available.every((r) => r.level >= 70 && r.level <= 81)).toBe(true);
+
+    // Subsequent call when pool is already healthy should be a no-op
+    const secondPass = replenishRivals(replenished, 2_005_000);
+    expect(secondPass).toBe(replenished);
+  });
+
+  it('prevents winning a fight from killing the player via recoil damage', () => {
+    const base = ensureWorldPopulated(createInitialGameState('Vito', 'muscle'), 1_000_000);
+    base.resources.health = 21;
+    base.mobSize = 10;
+    base.equipmentOwned = { vulcan_minigun: 10, bunker_suit: 10 };
+    const targetId = base.rivals[0].id;
+
+    // rng = 0.99 would normally deal 10 recoil damage
+    const res = resolvePlayerAttack(base, targetId, 1_001_000, () => 0.99);
+    expect(res.ok).toBe(true);
+    expect(res.report?.won).toBe(true);
+    expect(res.nextState.resources.health).toBeGreaterThanOrEqual(1);
+    expect(res.nextState.stats.deaths).toBe(0);
   });
 });

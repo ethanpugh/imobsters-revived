@@ -20,7 +20,7 @@ const MANUAL_SECTIONS = [
   },
   {
     title: '5. Offline PvE Rivals & Hitlist',
-    body: '54 procedural AI mobsters populate the city with distinct personalities. Attacking rivals builds Grudge—vengeful and aggressive rivals will retaliate or leave taunts on your Wall, and carrying lots of unbanked cash attracts opportunistic muggers. Claim Hitlist bounties by knocking targets to 0 HP.',
+    body: 'Procedural AI mobsters continuously populate the city with distinct personalities. Attacking rivals builds Grudge—vengeful and aggressive rivals will retaliate or leave taunts on your Wall, and carrying lots of unbanked cash attracts opportunistic muggers. Claim Hitlist bounties by knocking targets to 0 HP.',
   },
   {
     title: '6. The Godfather (Offline Favor Points)',

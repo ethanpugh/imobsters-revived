@@ -32,7 +32,8 @@ export function SplashIntro() {
         <div className="border-t border-zinc-800 bg-zinc-950 p-4 space-y-3">
           <div className="text-center">
             <div className="text-xs uppercase tracking-widest text-amber-400 font-semibold">
-              Unofficial 1.6.3 Fan Revival &bull; Offline Edition
+              <div>Unofficial 1.6.3 Fan Revival</div>
+              <div>Offline Edition</div>
             </div>
             <h1 className="text-lg font-bold text-white">iMobsters: Revived</h1>
           </div>

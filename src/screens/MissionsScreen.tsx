@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Star, X, Zap } from 'lucide-react';
+import { useMemo } from 'react';
+import { Star, Zap } from 'lucide-react';
 import {
   EQUIPMENT_BY_ID,
   LOOT_BY_ID,
@@ -10,8 +10,14 @@ import { getMasteryStars, MASTERY_THRESHOLDS } from '../engine/progression';
 import { useGameStore } from '../store/gameStore';
 
 export function MissionsScreen() {
-  const { game, doMission, lastMissionOutcome, clearMissionOutcome, setScreen } = useGameStore();
-  const [activeTier, setActiveTier] = useState<number>(1);
+  const {
+    game,
+    doMission,
+    setScreen,
+    missionTier: activeTier,
+    setMissionTier: setActiveTier,
+    setEquipmentCategory,
+  } = useGameStore();
 
   const tierMissions = useMemo(
     () => MISSION_CATALOG.filter((m) => m.tier === activeTier),
@@ -40,61 +46,6 @@ export function MissionsScreen() {
             );
           })}
       </div>
-
-      {/* Latest Mission Outcome Banner */}
-      {lastMissionOutcome && (
-        <div
-          className={`rounded-xl border p-3 text-xs space-y-1 ${
-            lastMissionOutcome.ok
-              ? 'border-emerald-700/70 bg-emerald-950/40 text-emerald-100'
-              : 'border-red-700/70 bg-red-950/40 text-red-200'
-          }`}
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="font-bold">
-              {lastMissionOutcome.ok
-                ? `Completed: ${lastMissionOutcome.missionName}`
-                : lastMissionOutcome.error}
-            </div>
-            <button
-              type="button"
-              onClick={clearMissionOutcome}
-              className="text-zinc-400 hover:text-white shrink-0 cursor-pointer"
-              aria-label="Dismiss mission outcome"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          {lastMissionOutcome.ok && (
-            <div className="text-zinc-200 flex flex-wrap gap-x-3 gap-y-1">
-              <span>
-                Cash:{' '}
-                <strong className="font-mono text-[#00ff44]">
-                  +${lastMissionOutcome.cashEarned.toLocaleString()}
-                </strong>
-              </span>
-              <span>
-                XP: <strong className="text-amber-300">+{lastMissionOutcome.xpGained}</strong>
-              </span>
-              {lastMissionOutcome.levelsGained > 0 && (
-                <span className="text-amber-300 font-bold">
-                  LEVEL UP (+{lastMissionOutcome.levelsGained})!
-                </span>
-              )}
-              {lastMissionOutcome.masteryStarEarned && (
-                <span className="text-amber-300 font-bold">
-                  Mastery Star {lastMissionOutcome.newMasteryStars}/3 (+1 SP, +2 FP)!
-                </span>
-              )}
-              {lastMissionOutcome.lootDropped && (
-                <span className="text-sky-300 font-bold">
-                  Loot: {lastMissionOutcome.lootDropped.name}!
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Mission Cards */}
       <div className="space-y-2.5">
@@ -183,7 +134,12 @@ export function MissionsScreen() {
                       <button
                         key={eqId}
                         type="button"
-                        onClick={() => !have && setScreen('equipment')}
+                        onClick={() => {
+                          if (!have) {
+                            if (eq) setEquipmentCategory(eq.category);
+                            setScreen('equipment');
+                          }
+                        }}
                         className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
                           have
                             ? 'border-emerald-700/60 bg-emerald-950/40 text-emerald-300'

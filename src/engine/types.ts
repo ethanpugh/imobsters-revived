@@ -177,6 +177,7 @@ export interface GameState {
   mobInvites: MobInvite[];
   myMobIds: string[];
   comments: Array<{ id: string; author: string; text: string; timestamp: number }>;
+  lastDailyFavorDate?: string;
   lastSavedAtMs: number;
 }
 

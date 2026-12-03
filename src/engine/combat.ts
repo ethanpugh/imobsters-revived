@@ -5,7 +5,7 @@ import {
   calculateLootCombatBonuses,
   evaluateAchievements,
 } from './progression';
-import { maybeGenerateMobInvite, refreshHitlistBounties } from './rivals';
+import { maybeGenerateMobInvite, refreshHitlistBounties, replenishRivals } from './rivals';
 import type { BattleReport, GameState, RivalMobster } from './types';
 
 export const MIN_COMBAT_HEALTH = 20;
@@ -120,7 +120,7 @@ export function resolvePlayerAttack(
 
   if (won) {
     damageDealt = 14 + Math.floor(rng() * 19);
-    damageTaken = 2 + Math.floor(rng() * 9);
+    damageTaken = Math.min(2 + Math.floor(rng() * 9), Math.max(0, state.resources.health - 1));
     const stealPct = 0.1 + rng() * 0.15;
     cashDelta = Math.max(150 * rival.level, Math.floor(rival.cashOnHand * stealPct));
     xpGained = 3 + Math.floor(rival.level / 2);
@@ -128,7 +128,7 @@ export function resolvePlayerAttack(
     damageDealt = 3 + Math.floor(rng() * 8);
     damageTaken = 12 + Math.floor(rng() * 15);
     cashDelta = -Math.min(50_000, Math.floor(state.resources.cash * 0.08));
-    xpGained = 1;
+    xpGained = state.resources.health - damageTaken <= 0 ? 0 : 1;
   }
 
   const nextPlayerHealth = Math.max(0, state.resources.health - damageTaken);
@@ -305,38 +305,39 @@ export function runAiWorldTick(
   nowMs: number,
   rng: () => number = Math.random
 ): AiTickOutcome {
-  const mobSet = new Set(state.myMobIds);
+  const replenished = replenishRivals(state, nowMs, rng);
+  const mobSet = new Set(replenished.myMobIds);
 
   // 1. Heal injured rivals slowly
-  const healedRivals = state.rivals.map((r) =>
+  const healedRivals = replenished.rivals.map((r) =>
     r.health < r.maxHealth ? { ...r, health: Math.min(r.maxHealth, r.health + 15) } : r
   );
 
   // 2. Refresh Hitlist & maybe generate a Mob Invite
   const nextHitlist = refreshHitlistBounties(
     healedRivals,
-    state.hitlist,
-    state.resources.level,
-    state.myMobIds,
+    replenished.hitlist,
+    replenished.resources.level,
+    replenished.myMobIds,
     nowMs,
     rng
   );
 
-  let nextInvites = state.mobInvites;
+  let nextInvites = replenished.mobInvites;
   if (rng() < 0.35) {
     const invite = maybeGenerateMobInvite(
       healedRivals,
-      state.myMobIds,
-      state.mobInvites,
-      state.resources.level,
+      replenished.myMobIds,
+      replenished.mobInvites,
+      replenished.resources.level,
       nowMs,
       rng
     );
-    if (invite) nextInvites = [...state.mobInvites, invite];
+    if (invite) nextInvites = [...replenished.mobInvites, invite];
   }
 
   let updatedState: GameState = {
-    ...state,
+    ...replenished,
     rivals: healedRivals,
     hitlist: nextHitlist,
     mobInvites: nextInvites,

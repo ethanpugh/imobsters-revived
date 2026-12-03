@@ -55,8 +55,14 @@ export function TopHud() {
             ${res.cash.toLocaleString()}
           </div>
           <div className="text-[11px] text-zinc-400 leading-tight font-mono">
-            {incomeSign}${Math.abs(cashFlow.netIncome).toLocaleString()} in{' '}
-            {formatCountdown(res.lastIncomeTickMs + intervals.incomeMs, nowMs)}
+            {cashFlow.grossIncome === 0 && cashFlow.upkeep === 0 ? (
+              '$0/hr'
+            ) : (
+              <>
+                {incomeSign}${Math.abs(cashFlow.netIncome).toLocaleString()} in{' '}
+                {formatCountdown(res.lastIncomeTickMs + intervals.incomeMs, nowMs)}
+              </>
+            )}
           </div>
         </div>
 

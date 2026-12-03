@@ -68,4 +68,20 @@ describe('iMobsters economy engine', () => {
     expect(summary.incomeTicks).toBe(0);
     expect(summary.healthGained).toBe(0);
   });
+
+  it('deducts negative hourly upkeep shortfall from Bank when cash on hand runs out', () => {
+    const base = createInitialGameState('Al Capone', 'muscle');
+    const startMs = base.lastSavedAtMs;
+    base.resources.cash = 1_000;
+    base.resources.bank = 20_000;
+    // 1x vulcan_minigun = $65,000/hr upkeep, no real estate -> -$65,000/hr
+    base.equipmentOwned = { vulcan_minigun: 1 };
+
+    const oneHourLater = startMs + 60 * 60 * 1000;
+    const { nextState, summary } = advanceTimers(base, oneHourLater);
+
+    expect(summary.netCashDelta).toBe(-65_000);
+    expect(nextState.resources.cash).toBe(0);
+    expect(nextState.resources.bank).toBe(0);
+  });
 });

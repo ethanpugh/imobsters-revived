@@ -58,7 +58,7 @@ export function calculateBankDeposit(amount: number): {
   fee: number;
 } {
   const cleanAmount = Math.max(0, Math.floor(amount));
-  const fee = Math.floor(cleanAmount * BANK_FEE_RATE);
+  const fee = cleanAmount > 0 ? Math.max(1, Math.floor(cleanAmount * BANK_FEE_RATE)) : 0;
   return {
     deposited: cleanAmount - fee,
     fee,

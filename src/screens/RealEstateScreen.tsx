@@ -15,6 +15,7 @@ type BulkChoice = 1 | 5 | 10 | 'max';
 export function RealEstateScreen() {
   const { game, buyRealEstate, sellRealEstate } = useGameStore();
   const [bulk, setBulk] = useState<BulkChoice>(1);
+  const [confirmSellId, setConfirmSellId] = useState<string | null>(null);
 
   return (
     <div className="space-y-3">
@@ -31,7 +32,10 @@ export function RealEstateScreen() {
             <button
               key={String(choice)}
               type="button"
-              onClick={() => setBulk(choice)}
+              onClick={() => {
+                setBulk(choice);
+                setConfirmSellId(null);
+              }}
               className={`px-2.5 py-1 rounded text-xs font-bold uppercase cursor-pointer ${
                 bulk === choice
                   ? 'crimson-btn text-white'
@@ -61,7 +65,9 @@ export function RealEstateScreen() {
               ? maxRes.totalCost
               : calculateBulkPropertyCost(prop.cost, owned, displayQty);
           const canBuy = unlocked && (bulk === 'max' ? maxRes.qty > 0 : game.resources.cash >= buyCost);
-          const sellPreview = calculatePropertySellRefund(prop.cost, owned, bulk === 'max' ? owned : bulk);
+          const sellQty = bulk === 'max' ? owned : Math.min(owned, bulk);
+          const sellPreview = calculatePropertySellRefund(prop.cost, owned, sellQty);
+          const needsConfirm = sellQty > 1 && confirmSellId === prop.id;
 
           return (
             <div
@@ -112,21 +118,32 @@ export function RealEstateScreen() {
                     <button
                       type="button"
                       disabled={owned <= 0}
-                      onClick={() => void sellRealEstate(prop.id, bulk === 'max' ? owned : bulk)}
+                      onClick={() => {
+                        if (sellQty > 1 && confirmSellId !== prop.id) {
+                          setConfirmSellId(prop.id);
+                          return;
+                        }
+                        setConfirmSellId(null);
+                        void sellRealEstate(prop.id, sellQty);
+                      }}
                       title={
                         owned > 0
                           ? `Sell for $${sellPreview.refund.toLocaleString()}`
                           : 'None owned'
                       }
                       className={`px-3 py-2 rounded-lg text-xs font-bold cursor-pointer ${
-                        owned > 0
-                          ? 'charcoal-btn text-zinc-100'
-                          : 'bg-zinc-900 border border-zinc-800 text-zinc-600 cursor-not-allowed'
+                        owned <= 0
+                          ? 'bg-zinc-900 border border-zinc-800 text-zinc-600 cursor-not-allowed'
+                          : needsConfirm
+                            ? 'bg-orange-700 hover:bg-orange-600 text-white border border-orange-400'
+                            : 'charcoal-btn text-zinc-100'
                       }`}
                     >
-                      {bulk !== 1 && owned > 0
-                        ? `Sell (${bulk === 'max' ? owned : `x${Math.min(bulk, owned)}`})`
-                        : 'Sell'}
+                      {needsConfirm
+                        ? `Confirm (${sellQty})?`
+                        : bulk !== 1 && owned > 0
+                          ? `Sell (${bulk === 'max' ? owned : `x${Math.min(bulk, owned)}`})`
+                          : 'Sell'}
                     </button>
                   </div>
                 </div>

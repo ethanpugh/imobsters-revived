@@ -39,10 +39,11 @@ import {
   type MissionOutcome,
   type SkillStat,
 } from '../engine/progression';
-import { ensureWorldPopulated } from '../engine/rivals';
+import { ensureWorldPopulated, replenishRivals } from '../engine/rivals';
 import type {
   BattleReport,
   CharacterClass,
+  EquipmentCategory,
   GameState,
   NewsFeedItem,
 } from '../engine/types';
@@ -110,7 +111,11 @@ function writeUiPrefs(prefs: UiPrefs): void {
 }
 
 function todayDateKey(): string {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 function readDailyFavorClaimed(): boolean {
@@ -120,6 +125,14 @@ function readDailyFavorClaimed(): boolean {
   } catch {
     return false;
   }
+}
+
+function isDailyFavorClaimedForState(game: GameState): boolean {
+  const today = todayDateKey();
+  if (game.lastDailyFavorDate !== undefined) {
+    return game.lastDailyFavorDate === today;
+  }
+  return readDailyFavorClaimed();
 }
 
 function writeDailyFavorClaimed(): void {
@@ -220,7 +233,10 @@ interface GameStore {
   lastAiTickMs: number;
   offlineSummary: OfflineReportSummary | null;
   lastFeedback: string | null;
+  feedbackSeq: number;
   lastMissionOutcome: MissionOutcome | null;
+  missionTier: number;
+  equipmentCategory: EquipmentCategory;
   dailyFavorClaimed: boolean;
 
   hydrate: () => Promise<void>;
@@ -230,6 +246,8 @@ interface GameStore {
   clearFeedback: () => void;
   clearMissionOutcome: () => void;
   setScreen: (screen: ScreenId) => void;
+  setMissionTier: (tier: number) => void;
+  setEquipmentCategory: (category: EquipmentCategory) => void;
   setViewMode: (mode: ViewMode) => void;
   setAudioMuted: (muted: boolean) => void;
   setMusicEnabled: (enabled: boolean) => void;
@@ -255,6 +273,7 @@ interface GameStore {
   acceptAllMobInvites: () => Promise<void>;
   recruitRivalById: (rivalId: string) => Promise<void>;
   removeMobMember: (rivalId: string) => Promise<void>;
+  removeHiredMobMember: () => Promise<void>;
   broadcastToMob: (message: string) => Promise<void>;
   simulateRivalEvent: () => Promise<void>;
   simulateOneHour: () => Promise<void>;
@@ -267,7 +286,15 @@ interface GameStore {
 let isTicking = false;
 const initialUiPrefs = readUiPrefs();
 
-export const useGameStore = create<GameStore>((set, get) => ({
+export const useGameStore = create<GameStore>((set, get) => {
+  const pushFeedback = (message: string, extra?: Partial<GameStore>) =>
+    set((s) => ({
+      ...extra,
+      lastFeedback: message,
+      feedbackSeq: s.feedbackSeq + 1,
+    }));
+
+  return {
   hydrated: false,
   showSplash: true,
   activeScreen: 'home',
@@ -282,7 +309,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   lastAiTickMs: Date.now(),
   offlineSummary: null,
   lastFeedback: null,
+  feedbackSeq: 0,
   lastMissionOutcome: null,
+  missionTier: 1,
+  equipmentCategory: 'weapon',
   dailyFavorClaimed: readDailyFavorClaimed(),
 
   hydrate: async () => {
@@ -317,7 +347,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           lastBattleReport: summary.aiReports[0] ?? recentBattles[0] ?? null,
           offlineSummary: awayEnough ? summary : null,
           hydrated: true,
-          dailyFavorClaimed: readDailyFavorClaimed(),
+          dailyFavorClaimed: isDailyFavorClaimedForState(nextState),
         });
 
         for (const r of summary.aiReports) {
@@ -359,8 +389,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   setScreen: (screen) => {
     playSfx('tap', get().audioMuted);
-    set({ activeScreen: screen, lastFeedback: null });
+    set({ activeScreen: screen, lastFeedback: null, lastMissionOutcome: null });
   },
+
+  setMissionTier: (missionTier) => set({ missionTier }),
+  setEquipmentCategory: (equipmentCategory) => set({ equipmentCategory }),
 
   setViewMode: (viewMode) => {
     playSfx('tap', get().audioMuted);
@@ -412,7 +445,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     isTicking = true;
     try {
       const { game, lastAiTickMs, audioMuted, dailyFavorClaimed } = get();
-      const latestClaimed = readDailyFavorClaimed();
+      const latestClaimed = isDailyFavorClaimedForState(game);
       if (latestClaimed !== dailyFavorClaimed) {
         set({ dailyFavorClaimed: latestClaimed });
       }
@@ -478,7 +511,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     if (buyQty <= 0 || game.resources.cash < totalCost) {
-      set({ lastFeedback: `Not enough cash to buy ${prop.name}.` });
+      pushFeedback(`Not enough cash to buy ${prop.name}.`);
       return;
     }
 
@@ -496,9 +529,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     };
 
     playSfx('cashregisteropen1', audioMuted);
-    set({
+    pushFeedback(`Purchased ${buyQty}x ${prop.name} for $${totalCost.toLocaleString()}.`, {
       game: updated,
-      lastFeedback: `Purchased ${buyQty}x ${prop.name} for $${totalCost.toLocaleString()}.`,
     });
     await saveGameState(updated);
   },
@@ -526,9 +558,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     };
 
     playSfx('cashregisterclose1', audioMuted);
-    set({
+    pushFeedback(`Sold ${soldQty}x ${prop.name} for $${refund.toLocaleString()}.`, {
       game: updated,
-      lastFeedback: `Sold ${soldQty}x ${prop.name} for $${refund.toLocaleString()}.`,
     });
     await saveGameState(updated);
   },
@@ -546,7 +577,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const totalCost = buyQty * item.cost;
 
     if (buyQty <= 0 || game.resources.cash < totalCost) {
-      set({ lastFeedback: `Not enough cash to buy ${item.name}.` });
+      pushFeedback(`Not enough cash to buy ${item.name}.`);
       return;
     }
 
@@ -564,9 +595,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     };
 
     playSfx('cashregisteropen1', audioMuted);
-    set({
+    pushFeedback(`Bought ${buyQty}x ${item.name} for $${totalCost.toLocaleString()}.`, {
       game: updated,
-      lastFeedback: `Bought ${buyQty}x ${item.name} for $${totalCost.toLocaleString()}.`,
     });
     await saveGameState(updated);
   },
@@ -594,9 +624,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     };
 
     playSfx('cashregisterclose1', audioMuted);
-    set({
+    pushFeedback(`Sold ${soldQty}x ${item.name} for $${refund.toLocaleString()}.`, {
       game: updated,
-      lastFeedback: `Sold ${soldQty}x ${item.name} for $${refund.toLocaleString()}.`,
     });
     await saveGameState(updated);
   },
@@ -605,7 +634,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { game, audioMuted } = get();
     const { nextState, outcome } = executeMission(game, missionId);
     if (!outcome.ok) {
-      set({ lastMissionOutcome: outcome, lastFeedback: outcome.error ?? 'Mission failed.' });
+      pushFeedback(outcome.error ?? 'Mission failed.', { lastMissionOutcome: outcome });
       return;
     }
 
@@ -613,10 +642,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
       outcome.lootDropped || outcome.levelsGained > 0 ? 'cashregisteropen1' : 'policesiren1',
       audioMuted
     );
-    set({
+
+    const parts = [
+      `${outcome.missionName}: +$${outcome.cashEarned.toLocaleString()}, +${outcome.xpGained} XP`,
+    ];
+    if (outcome.levelsGained > 0) parts.push('LEVEL UP!');
+    if (outcome.masteryStarEarned) parts.push(`★${outcome.newMasteryStars} Mastery!`);
+    if (outcome.lootDropped) parts.push(`Loot: ${outcome.lootDropped.name}!`);
+
+    pushFeedback(parts.join(' • '), {
       game: nextState,
       lastMissionOutcome: outcome,
-      lastFeedback: `${outcome.missionName}: +$${outcome.cashEarned.toLocaleString()} & +${outcome.xpGained} XP`,
     });
     await saveGameState(nextState);
 
@@ -644,11 +680,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { game, audioMuted } = get();
     const res = allocateSkillPoint(game, stat);
     if (!res.ok) {
-      set({ lastFeedback: res.error ?? 'Not enough Skill Points.' });
+      pushFeedback(res.error ?? 'Not enough Skill Points.');
       return;
     }
     playSfx('tap', audioMuted);
-    set({ game: res.nextState, lastFeedback: `Upgraded ${stat.toUpperCase()}!` });
+    pushFeedback(`Upgraded ${stat.toUpperCase()}!`, { game: res.nextState });
     await saveGameState(res.nextState);
   },
 
@@ -656,35 +692,36 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { game, audioMuted } = get();
     const { nextState, outcome } = executeGodfatherAction(game, action, { newName });
     if (!outcome.ok) {
-      set({ lastFeedback: outcome.error ?? 'Cannot complete Godfather favor.' });
+      pushFeedback(outcome.error ?? 'Cannot complete Godfather favor.');
       return;
     }
     playSfx('cashregisteropen1', audioMuted);
-    set({ game: nextState, lastFeedback: outcome.message });
+    pushFeedback(outcome.message, { game: nextState });
     await saveGameState(nextState);
     await get().addNewsItem('recruit', outcome.message);
   },
 
   claimDailyFavor: async () => {
-    if (readDailyFavorClaimed()) {
-      set({ lastFeedback: 'Daily loyalty bonus already claimed today.' });
+    const { game, audioMuted } = get();
+    if (isDailyFavorClaimedForState(game)) {
+      pushFeedback('Daily loyalty bonus already claimed today.');
       return;
     }
-    const { game, audioMuted } = get();
+    const today = todayDateKey();
     const updated: GameState = {
       ...game,
       resources: {
         ...game.resources,
         favorPoints: game.resources.favorPoints + 5,
       },
+      lastDailyFavorDate: today,
       lastSavedAtMs: Date.now(),
     };
     writeDailyFavorClaimed();
     playSfx('cashregisteropen1', audioMuted);
-    set({
+    pushFeedback('Claimed +5 Daily Loyalty Favor Points!', {
       game: updated,
       dailyFavorClaimed: true,
-      lastFeedback: 'Claimed +5 Daily Loyalty Favor Points!',
     });
     await saveGameState(updated);
   },
@@ -693,11 +730,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { game, audioMuted } = get();
     const clean = Math.min(game.resources.cash, Math.max(0, Math.floor(amount)));
     if (clean <= 0) {
-      set({ lastFeedback: 'Enter a valid cash amount to deposit.' });
+      pushFeedback('Enter a valid cash amount to deposit.');
       return;
     }
 
     const { deposited, fee } = calculateBankDeposit(clean);
+    if (deposited <= 0) {
+      pushFeedback('Deposit at least $2 to cover the laundering fee.');
+      return;
+    }
     const updated: GameState = {
       ...game,
       resources: {
@@ -709,9 +750,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     };
 
     playSfx('cashregisteropen1', audioMuted);
-    set({
+    pushFeedback(`Deposited $${deposited.toLocaleString()} (10% fee: $${fee.toLocaleString()}).`, {
       game: updated,
-      lastFeedback: `Deposited $${deposited.toLocaleString()} (10% fee: $${fee.toLocaleString()}).`,
     });
     await saveGameState(updated);
   },
@@ -720,7 +760,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { game, audioMuted } = get();
     const clean = Math.min(game.resources.bank, Math.max(0, Math.floor(amount)));
     if (clean <= 0) {
-      set({ lastFeedback: 'Enter a valid vault amount to withdraw.' });
+      pushFeedback('Enter a valid vault amount to withdraw.');
       return;
     }
 
@@ -735,10 +775,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     };
 
     playSfx('cashregisterclose1', audioMuted);
-    set({
-      game: updated,
-      lastFeedback: `Withdrew $${clean.toLocaleString()} from the Bank.`,
-    });
+    pushFeedback(`Withdrew $${clean.toLocaleString()} from the Bank.`, { game: updated });
     await saveGameState(updated);
   },
 
@@ -746,13 +783,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { game, audioMuted } = get();
     const missing = game.resources.maxHealth - game.resources.health;
     if (missing <= 0) {
-      set({ lastFeedback: 'You are already at full health.' });
+      pushFeedback('You are already at full health.');
       return;
     }
 
     const cost = calculateHospitalHealCost(game.resources.level, missing);
     if (game.resources.cash < cost) {
-      set({ lastFeedback: `Need $${cost.toLocaleString()} cash on hand to heal.` });
+      pushFeedback(`Need $${cost.toLocaleString()} cash on hand to heal.`);
       return;
     }
 
@@ -768,9 +805,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     };
 
     playSfx('cashregisteropen1', audioMuted);
-    set({
+    pushFeedback(`Treated ${missing} HP at the Hospital for $${cost.toLocaleString()}.`, {
       game: updated,
-      lastFeedback: `Treated ${missing} HP at the Hospital for $${cost.toLocaleString()}.`,
     });
     await saveGameState(updated);
   },
@@ -780,7 +816,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const now = Date.now();
     const res = resolvePlayerAttack(game, rivalId, now);
     if (!res.ok || !res.report) {
-      set({ lastFeedback: res.error ?? 'Attack failed.' });
+      pushFeedback(res.error ?? 'Attack failed.');
       return;
     }
 
@@ -799,7 +835,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({
       game: res.nextState,
       lastBattleReport: r,
-      lastFeedback: summaryMsg,
     });
 
     await saveGameState(res.nextState);
@@ -811,15 +846,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { game, audioMuted } = get();
     const res = placeHitlistBounty(game, rivalId, amount, Date.now());
     if (!res.ok) {
-      set({ lastFeedback: res.error ?? 'Could not place bounty.' });
+      pushFeedback(res.error ?? 'Could not place bounty.');
       return;
     }
     const cleanAmount = Math.floor(amount);
     const target = game.rivals.find((r) => r.id === rivalId);
     playSfx('cashregisterclose1', audioMuted);
-    set({
+    pushFeedback(`Placed $${cleanAmount.toLocaleString()} Hitlist bounty on ${target?.name ?? 'rival'}!`, {
       game: res.nextState,
-      lastFeedback: `Placed $${cleanAmount.toLocaleString()} Hitlist bounty on ${target?.name ?? 'rival'}!`,
     });
     await saveGameState(res.nextState);
     await get().addNewsItem(
@@ -841,7 +875,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       lastSavedAtMs: Date.now(),
     };
     playSfx('tap', audioMuted);
-    set({ game: updated, lastFeedback: 'Posted comment to wall.' });
+    pushFeedback('Posted comment to wall.', { game: updated });
     await saveGameState(updated);
   },
 
@@ -850,6 +884,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const invite = game.mobInvites.find((i) => i.id === inviteId);
     if (!invite) return;
 
+    const now = Date.now();
     const alreadyInMob = game.myMobIds.includes(invite.rivalId);
     const mid: GameState = {
       ...game,
@@ -857,13 +892,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       myMobIds: alreadyInMob ? game.myMobIds : [...game.myMobIds, invite.rivalId],
       mobInvites: game.mobInvites.filter((i) => i.id !== inviteId),
       hitlist: game.hitlist.filter((b) => b.targetRivalId !== invite.rivalId),
-      lastSavedAtMs: Date.now(),
+      lastSavedAtMs: now,
     };
-    const ach = evaluateAchievements(mid);
+    const ach = evaluateAchievements(replenishRivals(mid, now));
     playSfx('cashregisteropen1', audioMuted);
-    set({
+    pushFeedback(`${invite.name} joined your Mob! (Mob Size: ${ach.nextState.mobSize})`, {
       game: ach.nextState,
-      lastFeedback: `${invite.name} joined your Mob! (Mob Size: ${ach.nextState.mobSize})`,
     });
     await saveGameState(ach.nextState);
     await get().addNewsItem('recruit', `${invite.name} (Lv ${invite.level}) joined your Mob.`);
@@ -884,6 +918,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   acceptAllMobInvites: async () => {
     const { game, audioMuted } = get();
     if (game.mobInvites.length === 0) return;
+    const now = Date.now();
     const newIds = game.mobInvites
       .map((i) => i.rivalId)
       .filter((id) => !game.myMobIds.includes(id));
@@ -895,14 +930,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       myMobIds: [...game.myMobIds, ...newIds],
       mobInvites: [],
       hitlist: game.hitlist.filter((b) => !newIdSet.has(b.targetRivalId)),
-      lastSavedAtMs: Date.now(),
+      lastSavedAtMs: now,
     };
-    const ach = evaluateAchievements(mid);
+    const ach = evaluateAchievements(replenishRivals(mid, now));
     playSfx('cashregisteropen1', audioMuted);
-    set({
-      game: ach.nextState,
-      lastFeedback: `Recruited ${newIds.length} new mob members!`,
-    });
+    pushFeedback(`Recruited ${newIds.length} new mob members!`, { game: ach.nextState });
     await saveGameState(ach.nextState);
     await get().addNewsItem('recruit', `Accepted ${newIds.length} pending Mob invites.`);
   },
@@ -911,27 +943,27 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { game, audioMuted } = get();
     const rival = game.rivals.find((r) => r.id === rivalId);
     if (!rival) {
-      set({ lastFeedback: 'Mobster not found.' });
+      pushFeedback('Mobster not found.');
       return;
     }
     if (game.myMobIds.includes(rival.id)) {
-      set({ lastFeedback: `${rival.name} is already in your Mob.` });
+      pushFeedback(`${rival.name} is already in your Mob.`);
       return;
     }
 
+    const now = Date.now();
     const mid: GameState = {
       ...game,
       mobSize: game.mobSize + 1,
       myMobIds: [...game.myMobIds, rival.id],
       mobInvites: game.mobInvites.filter((i) => i.rivalId !== rival.id),
       hitlist: game.hitlist.filter((b) => b.targetRivalId !== rival.id),
-      lastSavedAtMs: Date.now(),
+      lastSavedAtMs: now,
     };
-    const ach = evaluateAchievements(mid);
+    const ach = evaluateAchievements(replenishRivals(mid, now));
     playSfx('cashregisteropen1', audioMuted);
-    set({
+    pushFeedback(`Recruited ${rival.name} into your Mob! (Mob Size: ${ach.nextState.mobSize})`, {
       game: ach.nextState,
-      lastFeedback: `Recruited ${rival.name} into your Mob! (Mob Size: ${ach.nextState.mobSize})`,
     });
     await saveGameState(ach.nextState);
     await get().addNewsItem('recruit', `Recruited ${rival.name} (Lv ${rival.level}) into your Mob.`);
@@ -947,7 +979,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
       lastSavedAtMs: Date.now(),
     };
     playSfx('tap', audioMuted);
-    set({ game: updated, lastFeedback: 'Removed member from your Mob.' });
+    pushFeedback('Removed member from your Mob.', { game: updated });
+    await saveGameState(updated);
+  },
+
+  removeHiredMobMember: async () => {
+    const { game, audioMuted } = get();
+    if (game.mobSize <= 1 + game.myMobIds.length) return;
+    const updated: GameState = {
+      ...game,
+      mobSize: Math.max(1 + game.myMobIds.length, game.mobSize - 1),
+      lastSavedAtMs: Date.now(),
+    };
+    playSfx('tap', audioMuted);
+    pushFeedback('Dismissed 1 Godfather enforcer.', { game: updated });
     await saveGameState(updated);
   },
 
@@ -956,7 +1001,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!clean) return;
     playSfx('tap', get().audioMuted);
     await get().addNewsItem('recruit', `[Mob Broadcast] ${get().game.playerName}: "${clean}"`);
-    set({ lastFeedback: 'Message broadcast to your Mob.' });
+    pushFeedback('Message broadcast to your Mob.');
   },
 
   simulateRivalEvent: async () => {
@@ -969,14 +1014,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     if (ai.aiReport) {
       playSfx('gunfire2', audioMuted);
-      set({
-        lastBattleReport: ai.aiReport,
-        lastFeedback: ai.newsMessage ?? 'Rival ambush!',
-      });
+      pushFeedback(ai.newsMessage ?? 'Rival ambush!', { lastBattleReport: ai.aiReport });
       await get().logBattleReport(ai.aiReport);
       if (ai.newsMessage) await get().addNewsItem('combat', ai.newsMessage);
     } else {
-      set({ lastFeedback: 'The streets are quiet (stay above 20 HP for raids).' });
+      pushFeedback('The streets are quiet (stay above 20 HP for raids).');
     }
   },
 
@@ -1018,11 +1060,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       },
     };
     playSfx('cashregisteropen1', audioMuted);
-    set({
-      game: normalized,
-      offlineSummary: summary,
-      lastFeedback: `Simulated +1h: ${summary.netCashDelta >= 0 ? '+' : '-'}$${Math.abs(summary.netCashDelta).toLocaleString()} net income.`,
-    });
+    pushFeedback(
+      `Simulated +1h: ${summary.netCashDelta >= 0 ? '+' : '-'}$${Math.abs(summary.netCashDelta).toLocaleString()} net income.`,
+      { game: normalized, offlineSummary: summary }
+    );
     await saveGameState(normalized);
     for (const r of summary.aiReports) {
       await get().logBattleReport(r);
@@ -1039,10 +1080,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const imported = ensureWorldPopulated(importSaveJson(jsonStr));
     await saveGameState(imported);
     playSfx('cashregisteropen1', get().audioMuted);
-    set({
+    pushFeedback(`Imported profile "${imported.playerName}" (Lv ${imported.resources.level}).`, {
       game: imported,
       activeScreen: 'home',
-      lastFeedback: `Imported profile "${imported.playerName}" (Lv ${imported.resources.level}).`,
+      dailyFavorClaimed: isDailyFavorClaimedForState(imported),
     });
   },
 
@@ -1063,9 +1104,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       lastBattleReport: null,
       offlineSummary: null,
       lastMissionOutcome: null,
+      missionTier: 1,
+      equipmentCategory: 'weapon',
       dailyFavorClaimed: false,
       activeScreen: 'home',
       lastFeedback: null,
+      feedbackSeq: 0,
     });
   },
 
@@ -1100,4 +1144,5 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
     set((s) => ({ battleLogs: [saved, ...s.battleLogs].slice(0, 30) }));
   },
-}));
+  };
+});

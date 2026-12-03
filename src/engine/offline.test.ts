@@ -42,5 +42,21 @@ describe('iMobsters offline simulation and save serialization', () => {
     expect(() =>
       importSaveJson('{"schema":"imobsters-web-save-v1","state":{"version":1}}')
     ).toThrow();
+    expect(() =>
+      importSaveJson(
+        JSON.stringify({
+          schema: 'imobsters-web-save-v1',
+          state: { ...base, rivals: 'corrupted' },
+        })
+      )
+    ).toThrow();
+    expect(() =>
+      importSaveJson(
+        JSON.stringify({
+          schema: 'imobsters-web-save-v1',
+          state: { ...base, characterClass: 'wizard' },
+        })
+      )
+    ).toThrow();
   });
 });

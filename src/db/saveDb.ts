@@ -66,13 +66,26 @@ export function importSaveJson(jsonStr: string): GameState {
     parsed.schema !== 'imobsters-web-save-v1' ||
     !s ||
     s.version !== 1 ||
+    typeof s.playerName !== 'string' ||
+    typeof s.mobSize !== 'number' ||
+    (s.characterClass !== 'tycoon' &&
+      s.characterClass !== 'muscle' &&
+      s.characterClass !== 'operative') ||
     !isRecord(s.resources) ||
     typeof s.resources.level !== 'number' ||
     typeof s.resources.cash !== 'number' ||
     !isRecord(s.skills) ||
     !isRecord(s.stats) ||
     !isRecord(s.equipmentOwned) ||
-    !isRecord(s.realEstateOwned)
+    !isRecord(s.realEstateOwned) ||
+    !isRecord(s.lootOwned) ||
+    !isRecord(s.missionMastery) ||
+    !isRecord(s.achievements) ||
+    !Array.isArray(s.rivals) ||
+    !Array.isArray(s.myMobIds) ||
+    !Array.isArray(s.hitlist) ||
+    !Array.isArray(s.mobInvites) ||
+    !Array.isArray(s.comments)
   ) {
     throw new Error('Invalid iMobsters save file format.');
   }

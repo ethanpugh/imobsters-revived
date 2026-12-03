@@ -89,6 +89,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     offlineSummary,
     dismissOfflineSummary,
     lastFeedback,
+    feedbackSeq,
     clearFeedback,
     depositBank,
     healAtHospital,
@@ -109,10 +110,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isNativeMobile = !isWideViewport && !isDesktopLayout;
 
   useEffect(() => {
-    if (isDesktopLayout || !lastFeedback) return;
-    const timer = window.setTimeout(() => clearFeedback(), 4500);
+    if (!lastFeedback) return;
+    const timer = window.setTimeout(() => clearFeedback(), 1800);
     return () => window.clearTimeout(timer);
-  }, [isDesktopLayout, lastFeedback, clearFeedback]);
+  }, [lastFeedback, feedbackSeq, clearFeedback]);
 
   const cashFlow = calculateHourlyCashFlow(
     game.realEstateOwned,
@@ -139,6 +140,60 @@ export function AppShell({ children }: { children: ReactNode }) {
     { id: 'help', label: 'Help', iconNode: <HelpCircle className="w-4 h-4 text-zinc-400" /> },
   ];
 
+  const bottomOverlay = (offlineSummary || lastFeedback) && (
+    <div className="pointer-events-none absolute bottom-2.5 inset-x-3 z-40 flex flex-col items-center gap-1.5">
+      {offlineSummary && (
+        <div className="pointer-events-auto w-full rounded-xl border border-emerald-500/70 bg-zinc-950/92 backdrop-blur-md shadow-2xl px-3 py-2 flex items-start justify-between gap-2.5 text-xs">
+          <div className="space-y-0.5 min-w-0">
+            <div className="font-bold text-emerald-300">
+              While You Were Away ({Math.floor(offlineSummary.elapsedMs / 60_000)}m)
+            </div>
+            <div className="text-zinc-200 leading-snug">
+              Net:{' '}
+              <span className="font-mono text-emerald-400">
+                {offlineSummary.netCashDelta >= 0 ? '+' : '-'}$
+                {Math.abs(offlineSummary.netCashDelta).toLocaleString()}
+              </span>{' '}
+              ({offlineSummary.incomeTicks}h) &bull; +{offlineSummary.healthGained} HP, +
+              {offlineSummary.energyGained} EN, +{offlineSummary.staminaGained} ST
+              {offlineSummary.aiAttacksReceived > 0 && (
+                <>
+                  {' '}
+                  &bull;{' '}
+                  <span className="text-red-400 font-semibold">
+                    {offlineSummary.aiAttacksReceived} ambush
+                    {offlineSummary.aiAttacksReceived > 1 ? 'es' : ''} (-$
+                    {offlineSummary.aiCashLost.toLocaleString()})
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={dismissOfflineSummary}
+            className="p-0.5 text-zinc-400 hover:text-white shrink-0 cursor-pointer"
+            aria-label="Dismiss summary"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {lastFeedback && (
+        <button
+          type="button"
+          onClick={clearFeedback}
+          className="pointer-events-auto max-w-full rounded-full border border-amber-500/60 bg-zinc-950/92 backdrop-blur-md shadow-2xl px-3.5 py-1.5 flex items-center gap-2 text-xs text-amber-200 cursor-pointer"
+          aria-label="Dismiss notification"
+        >
+          <span className="leading-snug truncate">{lastFeedback}</span>
+          <X className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div
       className={
@@ -147,7 +202,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           : 'min-h-screen bg-[#070709] text-zinc-100 flex flex-col items-center p-2 sm:p-4'
       }
     >
-      {/* Top Utility Bar (desktop browsers only; mobile uses Settings + floating toasts) */}
+      {/* Top Utility Bar (desktop browsers only; mobile uses Settings + inline HUD banners) */}
       {isWideViewport && (
         <div className="w-full max-w-6xl mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/95 px-3 py-2">
           <div className="flex items-center gap-2">
@@ -207,35 +262,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      {/* Offline Progress Banner (inline on Desktop Command Center only) */}
-      {isDesktopLayout && offlineSummary && (
-        <div className="w-full max-w-6xl mb-3 rounded-xl border border-emerald-700/70 bg-emerald-950/40 px-4 py-3 flex items-center justify-between gap-3">
-          <div className="text-xs space-y-0.5">
-            <div className="font-bold text-emerald-300">
-              While You Were Away ({Math.floor(offlineSummary.elapsedMs / 60_000)}m elapsed)
-            </div>
-            <div className="text-zinc-200">
-              Net Income: <span className="font-mono text-emerald-400">{offlineSummary.netCashDelta >= 0 ? '+' : '-'}${Math.abs(offlineSummary.netCashDelta).toLocaleString()}</span> ({offlineSummary.incomeTicks}h)
-              &bull; Regen: +{offlineSummary.healthGained} HP, +{offlineSummary.energyGained} EN, +{offlineSummary.staminaGained} ST
-              {offlineSummary.aiAttacksReceived > 0 && (
-                <>
-                  {' '}
-                  &bull; <span className="text-red-400 font-semibold">{offlineSummary.aiAttacksReceived} AI ambush{offlineSummary.aiAttacksReceived > 1 ? 'es' : ''} (-${offlineSummary.aiCashLost.toLocaleString()})</span>
-                </>
-              )}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={dismissOfflineSummary}
-            className="p-1 text-zinc-400 hover:text-white cursor-pointer"
-            aria-label="Dismiss summary"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
       {/* DESKTOP COMMAND CENTER */}
       {isDesktopLayout ? (
         <div className="w-full max-w-6xl grid grid-cols-12 gap-4 items-start">
@@ -278,21 +304,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           {/* Center Main Pane */}
           <main className="col-span-6 rounded-xl border border-zinc-800 bg-zinc-950 overflow-hidden shadow-2xl">
             <TopHud />
-            {lastFeedback && (
-              <div className="px-3 py-2 bg-zinc-900 border-b border-zinc-800 flex items-center justify-between text-xs text-amber-300">
-                <span>{lastFeedback}</span>
-                <button type="button" onClick={clearFeedback} className="text-zinc-400 hover:text-white cursor-pointer">
-                  <X className="w-3.5 h-3.5" />
-                </button>
+            <div className="relative">
+              {bottomOverlay}
+              <div
+                className="min-h-[540px] bg-cover bg-top p-3.5"
+                style={{
+                  backgroundImage: `linear-gradient(rgba(9,9,11,0.72), rgba(9,9,11,0.88)), url(${bgUrl})`,
+                }}
+              >
+                {children}
               </div>
-            )}
-            <div
-              className="min-h-[540px] bg-cover bg-top p-3.5"
-              style={{
-                backgroundImage: `linear-gradient(rgba(9,9,11,0.72), rgba(9,9,11,0.88)), url(${bgUrl})`,
-              }}
-            >
-              {children}
             </div>
           </main>
 
@@ -379,62 +400,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               : 'relative w-[375px] max-w-full rounded-2xl border-4 border-zinc-800 bg-black overflow-hidden shadow-2xl flex flex-col'
           }
         >
-          {/* Floating Toasts Overlay */}
-          {(offlineSummary || lastFeedback) && (
-            <div className="pointer-events-none absolute top-[max(0.5rem,env(safe-area-inset-top))] inset-x-2 z-50 flex flex-col gap-2">
-              {offlineSummary && (
-                <div className="pointer-events-auto rounded-xl border border-emerald-500/70 bg-zinc-950/92 backdrop-blur-md shadow-2xl px-3 py-2.5 flex items-start justify-between gap-2.5 text-xs">
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="font-bold text-emerald-300">
-                      While You Were Away ({Math.floor(offlineSummary.elapsedMs / 60_000)}m)
-                    </div>
-                    <div className="text-zinc-200 leading-snug">
-                      Net:{' '}
-                      <span className="font-mono text-emerald-400">
-                        {offlineSummary.netCashDelta >= 0 ? '+' : '-'}$
-                        {Math.abs(offlineSummary.netCashDelta).toLocaleString()}
-                      </span>{' '}
-                      ({offlineSummary.incomeTicks}h) &bull; +{offlineSummary.healthGained} HP, +
-                      {offlineSummary.energyGained} EN, +{offlineSummary.staminaGained} ST
-                      {offlineSummary.aiAttacksReceived > 0 && (
-                        <>
-                          {' '}
-                          &bull;{' '}
-                          <span className="text-red-400 font-semibold">
-                            {offlineSummary.aiAttacksReceived} ambush
-                            {offlineSummary.aiAttacksReceived > 1 ? 'es' : ''} (-$
-                            {offlineSummary.aiCashLost.toLocaleString()})
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={dismissOfflineSummary}
-                    className="p-0.5 text-zinc-400 hover:text-white shrink-0 cursor-pointer"
-                    aria-label="Dismiss summary"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-              {lastFeedback && (
-                <div className="pointer-events-auto rounded-xl border border-amber-500/70 bg-zinc-950/92 backdrop-blur-md shadow-2xl px-3 py-2.5 flex items-start justify-between gap-2.5 text-xs text-amber-200">
-                  <span className="leading-snug">{lastFeedback}</span>
-                  <button
-                    type="button"
-                    onClick={clearFeedback}
-                    className="p-0.5 text-zinc-400 hover:text-white shrink-0 cursor-pointer"
-                    aria-label="Dismiss notification"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
           {isNativeMobile ? (
             <div className="pt-[env(safe-area-inset-top)] bg-black">
               <TopHud />
@@ -443,16 +408,21 @@ export function AppShell({ children }: { children: ReactNode }) {
             <TopHud />
           )}
 
-          <main
-            className={`overflow-y-auto bg-cover bg-top p-2.5 flex-1 ${
-              isNativeMobile ? '' : 'min-h-[480px] max-h-[640px]'
-            }`}
-            style={{
-              backgroundImage: `linear-gradient(rgba(9,9,11,0.68), rgba(9,9,11,0.86)), url(${bgUrl})`,
-            }}
-          >
-            {children}
-          </main>
+          {/* Content Wrapper: Bottom Overlay (Offline Summary + Feedback Pill) above bottom nav */}
+          <div className="relative flex-1 flex flex-col min-h-0 overflow-hidden">
+            {bottomOverlay}
+
+            <main
+              className={`overflow-y-auto bg-cover bg-top p-2.5 flex-1 ${
+                isNativeMobile ? '' : 'min-h-[480px] max-h-[640px]'
+              }`}
+              style={{
+                backgroundImage: `linear-gradient(rgba(9,9,11,0.68), rgba(9,9,11,0.86)), url(${bgUrl})`,
+              }}
+            >
+              {children}
+            </main>
+          </div>
           <nav
             className={`border-t border-zinc-800 bg-gradient-to-b from-zinc-900 to-black grid grid-cols-5 py-1 ${
               isNativeMobile ? 'pb-[max(0.25rem,env(safe-area-inset-bottom))]' : ''

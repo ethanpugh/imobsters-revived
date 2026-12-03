@@ -84,6 +84,14 @@ describe('iMobsters core formulas', () => {
       deposited: 140,
       fee: 15,
     });
+    expect(calculateBankDeposit(5)).toEqual({
+      deposited: 4,
+      fee: 1,
+    });
+    expect(calculateBankDeposit(1)).toEqual({
+      deposited: 0,
+      fee: 1,
+    });
   });
 
   it('computes hourly income, Tycoon +10% bonus, and upkeep', () => {
