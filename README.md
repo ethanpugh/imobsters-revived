@@ -81,5 +81,5 @@ This repo uses **Capacitor** (`@capacitor/android`) and GitHub Actions:
 
 ## License & Attribution
 
-- Original code & scripts: [MIT License](LICENSE)
+- Original code & scripts: [GNU GPL-3.0](LICENSE)
 - Third-party assets & trademarks: [NOTICE.md](NOTICE.md) — **Storm8, Inc.**

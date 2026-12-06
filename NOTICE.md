@@ -21,8 +21,10 @@ strictly for fun, nostalgia, and historical game preservation.
 ## Original Fan Code & Custom Noir Illustrations
 
 - Original TypeScript/React game engine, state persistence, responsive UI
-  components, Docker/build configs, and scripts are licensed under the MIT
-  License (see [LICENSE](LICENSE)).
+  components, Docker/build configs, and scripts are licensed under the GNU
+  General Public License v3.0 (see [LICENSE](LICENSE)) — original code and
+  custom assets only; all Storm8, Inc. assets and trademarks listed above
+  remain excluded.
 - Custom noir equipment, real estate, loot, achievement, and class portrait
   illustrations in `public/assets/art/` were generated specifically for this
   fan tribute and are not official Storm8 artwork.
